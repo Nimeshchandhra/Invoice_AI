@@ -1,313 +1,47 @@
-# 📄 AI Invoice Assistant
+# Invoice AI
 
-An AI-powered invoice processing and querying system built using Retrieval-Augmented Generation (RAG), FAISS vector database, and LLM APIs. The system enables intelligent extraction and querying of invoice information directly from uploaded PDF documents.
+Upload a PDF invoice and ask questions about its contents. The Flask app answers common questions from extracted fields and uses document search for questions that need more context.
 
-## 🚀 Features
+**Python · Flask · Sentence Transformers · FAISS · NVIDIA API**
 
-- Upload and process PDF invoices
-- Semantic search using FAISS vector database
-- Intelligent querying using LLMs
-- Hybrid architecture:
-  - Rule-based extraction for accuracy
-  - LLM reasoning for flexible queries
-- Multi-invoice support
-- Real-time invoice Q&A
----
+## How the app chooses an answer
 
-## 🧠 Tech Stack
+| Example question | Path through the application |
+| --- | --- |
+| Who is the vendor? | Read the extracted vendor field. |
+| What is the total amount? | Look up the stored total without asking the model to calculate it. |
+| What is the price of the installation service? | Retrieve relevant passages and ask the model to answer from that context. |
 
-### Backend
-- **Python**
-- **Flask**
-- **REST APIs**
+[The upload handler](app.py) saves the PDF, splits its text and extracts fields. [The embedding module](utils/embeddings.py) uses `all-MiniLM-L6-v2` to build a FAISS index per filename. The [retriever](agents/retriever.py) selects context for the [language model](utils/llm.py).
 
-### AI / ML
-- **Retrieval-Augmented Generation (RAG)**
-- **FAISS Vector Database**
-- **HuggingFace Embeddings**
-- **NVIDIA LLM API**
-- **Prompt Engineering**
+## Run locally
 
-### Deployment
-- **Render**
-- **Gunicorn**
+The [runtime file](runtime.txt) specifies Python 3.10.13. Use a virtual environment and create a local `.env` file with `NVIDIA_API_KEY` set to your own API key. Keep it out of version control.
 
----
-
-## 📂 Project Structure
-
-```bash
-INVOICE_AI/
-│
-├── app.py
-├── create_db.py
-├── requirements.txt
-├── runtime.txt
-├── README.md
-│
-├── agents/
-│   ├── analyzer.py
-│   └── retriever.py
-│
-├── utils/
-│   ├── embeddings.py
-│   ├── llm.py
-│   └── loader.py
-│
-├── templates/
-│   └── index.html
-│
-├── static/
-│   ├── style.css
-│   └── script.js
-│
-├── data/
-└── vectorstore/
-```
-
-# ⚙️ Installation
-
-## 1. Clone Repository
-```bash
-git clone https://github.com/Nimeshchandhra/Invoice_AI.git
-cd Invoice_AI
-```
-
-## 2. Create Virtual Environment
-```bash
-python -m venv venv
-```
-- Windows:
-```bash
-venv\Scripts\activate
-```
-- Linux / Mac:
-```bash
-source venv/bin/activate
-```
-
-## 3. Install Dependencies
-```bash
-pip install -r requirements.txt
-```
-
-## 🔑 Environment Variables
-Create a `.env` file in the root directory:
-```plaintext
-NVIDIA_API_KEY=your_api_key_here
-```
-
-## ▶️ Run Locally
-```bash
+```sh
+python -m pip install -r requirements.txt
 python app.py
 ```
-Application runs on: http://127.0.0.1:5000
 
-# ☁️ Deployment (Render)
-Start Command:
-```bash
-gunicorn app:app --bind 0.0.0.0:$PORT --timeout 120
+Open [Invoice AI](http://127.0.0.1:10000/). The server uses port **10000** unless `PORT` overrides it. The first upload may download the embedding model. Use a synthetic PDF with selectable text.
+
+## Exercise the API
+
+From a shell with curl, run these requests in order. Replace `sample.pdf` with a local file.
+
+```sh
+curl -F "file=@sample.pdf" http://127.0.0.1:10000/upload
+curl -H "Content-Type: application/json" -d '{"query":"What is the total amount?"}' http://127.0.0.1:10000/query
+curl -X POST http://127.0.0.1:10000/clear
 ```
 
-# 🔌 API Documentation
+Upload returns a processing message and extracted data. Query returns an `answer` field. After clearing, a query should return `No invoices uploaded`.
 
-## 1️. Upload Invoice
+## Data handling and limits
 
-Upload a PDF invoice and create vector embeddings for querying.
+- Queries use the most recently uploaded invoice. The current selection is shared across the server process.
+- `/clear` resets in-memory records. Uploaded PDFs and indexes can remain under `data/` and `vectorstore/`.
+- A repeated filename replaces its index. Use distinct filenames for separate test cases.
+- Model requests may include invoice text. Use a private test environment and check answers against the original document.
 
-### Endpoint
-
-```http
-POST /upload
-```
-
----
-
-### Request
-
-#### Content-Type
-
-```http
-multipart/form-data
-```
-
-#### Body
-
-| Field | Type | Description |
-|------|------|------|
-| file | PDF File | Invoice PDF |
-
----
-
-## Example Usage (cURL)
-
-```bash
-curl -X POST http://127.0.0.1:5000/upload \
--F "file=@invoice.pdf"
-```
-
----
-
-## Example Response
-
-```json
-{
-  "message": "Invoice uploaded successfully",
-  "invoice_id": "invoice_123.pdf",
-  "invoice_data": {
-    "vendor": "SuperStore",
-    "total_amount": "$6.27",
-    "date": "Nov 23 2012",
-    "item_name": [
-      "Acco Expandable Hanging Binders"
-    ]
-  }
-}
-```
-
----
-
-## 2️⃣ Query Invoice
-
-Ask questions about uploaded invoices using RAG + LLM.
-
-### Endpoint
-
-```http
-POST /query
-```
-
-### Request
-
-#### Content-Type
-
-```http
-application/json
-```
-
-#### Body
-
-```json
-{
-  "query": "What is the total amount due?"
-}
-```
-
----
-
-## Example Usage (cURL)
-
-```bash
-curl -X POST http://127.0.0.1:5000/query \
--H "Content-Type: application/json" \
--d "{\"query\":\"Who is the vendor?\"}"
-```
-
-## Example Responses
-
-### Vendor Query
-
-```json
-{
-  "answer": "SuperStore"
-}
-```
-
----
-
-### Total Amount Query
-
-```json
-{
-  "answer": "$6.27"
-}
-```
-
----
-
-### Item Query
-
-```json
-{
-  "answer": "Acco Expandable Hanging Binders"
-}
-```
-
----
-
-## 3️⃣ Clear Chat / Reset Session
-
-Clear uploaded invoice data and chat history.
-
-### Endpoint
-
-```http
-POST /clear
-```
-
-## Example Usage
-
-```bash
-curl -X POST http://127.0.0.1:5000/clear
-```
-
----
-
-## Example Response
-
-```json
-{
-  "message": "Session cleared successfully"
-}
-```
-# 🧪 Sample Workflow
-
-## Step 1 - Upload Invoice
-
-```bash
-curl -X POST https://invoice-ai-223l.onrender.com/upload \
--F "file=@invoice.pdf"
-```
-
----
-
-## Step 2 - Ask Questions
-
-```bash
-curl -X POST https://invoice-ai-223l.onrender.com/query \
--H "Content-Type: application/json" \
--d "{\"query\":\"What is the total amount?\"}"
-```
-
----
-
-# 💡 Supported Queries
-
-- What is the invoice total?
-- Who is the vendor?
-- What is the invoice date?
-- List all line items
-- What is the shipping address?
-- What is the invoice ID?
-
----
-
-# 🧠 Architecture
-
-```text
-PDF Upload
-    ↓
-Text Extraction
-    ↓
-Chunking
-    ↓
-Embeddings
-    ↓
-FAISS Vector DB
-    ↓
-Retriever
-    ↓
-LLM Query Engine
-    ↓
-Response
-```
+For a single-process Gunicorn deployment, the entry point is `gunicorn app:app --bind 0.0.0.0:$PORT --timeout 120`. Shared hosting requires per-user storage and access controls first.
